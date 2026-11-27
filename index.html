@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Clip Speler">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg">
+<title>Clip Speler</title>
+<style>
+:root{
+  --bg:#14161c; --panel:#1d2029; --panel2:#262a35; --fg:#eef0f5; --muted:#9aa1b2;
+  --accent:#ffb020; --accent-fg:#1b1300; --line:#303545; --danger:#ff6b6b;
+  --radius:14px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding:max(20px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left));
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+main{max-width:720px;margin:0 auto;display:grid;gap:18px}
+.side{display:grid;gap:18px;align-content:start;min-width:0}
+.side>*{min-width:0}
+h1{font-size:1.4rem;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,li:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+
+.fav-btn{background:var(--accent);color:var(--accent-fg);border:0;border-radius:999px;padding:12px 20px;font-weight:700;font-size:1rem}
+.fav-btn:hover{filter:brightness(1.08)}
+
+.player{background:var(--panel);border-radius:var(--radius);padding:20px;display:grid;gap:16px}
+.now{min-width:0}
+.now small{color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-size:.72rem}
+.now h2{margin:4px 0 0;font-size:1.35rem;overflow-wrap:anywhere}
+#ytwrap{aspect-ratio:16/9;width:100%;border-radius:10px;overflow:hidden;background:#000}
+#ytwrap[hidden]{display:none}
+#ytwrap iframe{width:100%;height:100%;border:0}
+
+.seek{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;color:var(--muted);font-variant-numeric:tabular-nums;font-size:.85rem}
+input[type=range]{width:100%;accent-color:var(--accent);min-width:0}
+
+.controls{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}
+.ic{background:var(--panel2);border:1px solid var(--line);border-radius:999px;min-width:52px;height:52px;padding:0 16px;font-size:1.1rem}
+.ic:hover{border-color:var(--muted)}
+.ic.big{background:var(--accent);color:var(--accent-fg);border:0;width:76px;height:76px;font-size:1.7rem;font-weight:700}
+.ic.on{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:700}
+.ic .lbl{font-size:.8rem;margin-left:6px}
+
+h3{margin:0;font-size:1rem}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li.track{display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;background:var(--panel);
+  border:1px solid transparent;border-radius:12px;padding:10px 12px;cursor:pointer}
+li.track:hover{border-color:var(--line)}
+li.track.active{border-color:var(--accent)}
+li .t{min-width:0;overflow-wrap:anywhere}
+li .k{color:var(--muted);font-size:.75rem}
+.star,.del{background:none;border:0;font-size:1.3rem;padding:6px;border-radius:8px;color:var(--muted)}
+.star.on{color:var(--accent)}
+.del:hover{color:var(--danger)}
+.play-ind{width:1.4rem;text-align:center;color:var(--accent)}
+
+form{display:grid;gap:10px;background:var(--panel);border-radius:var(--radius);padding:16px}
+form .row{display:grid;grid-template-columns:1fr 1fr auto;gap:10px}
+input[type=text],input[type=url]{background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:12px;font:inherit;min-width:0;width:100%}
+form button{background:var(--accent);color:var(--accent-fg);border:0;border-radius:10px;padding:0 18px;font-weight:700}
+.msg{color:var(--danger);font-size:.85rem;min-height:1.2em}
+.hint{color:var(--muted);font-size:.85rem}
+/* touch: grotere knoppen */
+@media (pointer:coarse){
+  .ic{min-width:60px;height:60px}.ic.big{width:84px;height:84px}
+  li.track{padding:14px 12px}.star,.del{font-size:1.6rem;padding:10px}
+  .fav-btn{padding:16px 22px}input[type=text],input[type=url]{padding:15px;font-size:16px}
+  input[type=range]{height:32px}
+}
+/* tablet en groter: speler links (blijft staan), lijst rechts */
+@media (min-width:820px){
+  main{max-width:1100px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start;column-gap:24px}
+  header{grid-column:1/-1}
+  .player{position:sticky;top:16px}
+  .side ul{max-height:none}
+}
+/* telefoon: bedieningsbalk onderaan binnen duimbereik */
+@media (max-width:819px){
+  body{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+  .controls{position:fixed;left:0;right:0;bottom:0;z-index:20;flex-wrap:nowrap;gap:8px;background:var(--panel);
+    border-top:1px solid var(--line);padding:10px max(12px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .ic .lbl{display:none}
+  .ic{min-width:52px;padding:0 12px}.ic.big{width:72px;height:72px}
+  .fav-btn{width:100%}
+}
+@media (max-width:560px){form .row{grid-template-columns:1fr}form button{padding:12px}}
+@media (prefers-reduced-motion:no-preference){.ic,.fav-btn{transition:filter .15s,border-color .15s}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Clip Speler</h1>
+    <button class="fav-btn" id="playFav" type="button" hidden>★ Speel favoriet</button>
+  </header>
+
+  <section class="player" aria-label="Speler">
+    <div id="ytwrap" hidden><div id="ytplayer"></div></div>
+    <div class="now"><small id="nowKind">Nu aan het spelen</small><h2 id="nowTitle">Kies een nummer</h2></div>
+    <div class="seek">
+      <span id="cur">0:00</span>
+      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Positie">
+      <span id="dur">0:00</span>
+    </div>
+    <div class="controls">
+      <button class="ic" id="prev" type="button" aria-label="Vorige">⏮</button>
+      <button class="ic big" id="toggle" type="button" aria-label="Afspelen of pauzeren">▶</button>
+      <button class="ic" id="next" type="button" aria-label="Volgende">⏭</button>
+      <button class="ic" id="repeat" type="button" aria-label="Herhalen" title="Herhalen (R)">🔁<span class="lbl" id="repeatLbl">uit</span></button>
+    </div>
+  </section>
+
+  <div class="side"><section style="display:grid;gap:10px">
+    <h3>Mijn nummers</h3>
+    <ul id="list"></ul>
+    <p class="hint" id="empty" hidden>Nog geen nummers. Voeg hieronder je eerste YouTube-clip toe en zet het vinkje bij favoriet voor Sweet Caroline van Christoff.</p>
+  </section>
+
+  <form id="add" autocomplete="off">
+    <h3>YouTube-clip toevoegen</h3>
+    <div class="row">
+      <input type="text" id="title" placeholder="Titel" aria-label="Titel" required>
+      <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=…" aria-label="YouTube-link" required>
+      <button type="submit">Toevoegen</button>
+    </div>
+    <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="favnew"> Maak favoriet</label>
+    <div class="msg" id="msg" role="alert"></div>
+    <div class="hint">Alleen voor persoonlijk gebruik. Je lijst wordt in deze browser bewaard. Op een toetsenbord: spatie = pauze, R = herhalen.</div>
+  </form></div>
+</main>
+
+<script>
+(function(){
+  var FAV_DEFAULT = 'file:Sweet Caroline - Christoff.mp3';
+  var $ = function(id){return document.getElementById(id)};
+  var store = {
+    get:function(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
+    set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+  };
+
+  var SEED=[{vid:'QJAzjc48Hgc',title:'Sweet Caroline - Christoff'},{vid:'ty1dwBCR6D0',title:'Sweet Caroline - Neil Diamond'}];
+  var files=[], custom=store.get('custom',SEED), favs=store.get('favs',['yt:QJAzjc48Hgc']);
+  var repeat=store.get('repeat','uit'); // uit | één | alles
+  var current=-1, playing=false, yt=null, ytReady=false, pendingYt=null, ytTimer=null;
+  var audio=new Audio(); audio.preload='metadata';
+
+  function all(){
+    return files.map(function(f){return {id:'file:'+f.file,type:'file',title:f.title,src:'muziek/'+encodeURIComponent(f.file)}})
+      .concat(custom.map(function(c){return {id:'yt:'+c.vid,type:'yt',title:c.title,vid:c.vid,custom:true}}));
+  }
+  function sorted(){
+    var l=all();
+    return l.slice().sort(function(a,b){return (favs.indexOf(b.id)>-1)-(favs.indexOf(a.id)>-1)});
+  }
+  var queue=[];
+
+  function fmt(s){s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+
+  function render(){
+    queue=sorted();
+    var fb=queue.find(function(t){return favs.indexOf(t.id)>-1}), pf=$('playFav');
+    pf.hidden=!fb; if(fb)pf.textContent='★ Speel '+fb.title;
+    $('empty').hidden=queue.length>0;
+    var ul=$('list'); ul.innerHTML='';
+    queue.forEach(function(t,i){
+      var li=document.createElement('li'); li.className='track'+(i===current?' active':''); li.tabIndex=0;
+      var ind=document.createElement('span'); ind.className='play-ind'; ind.textContent=(i===current&&playing)?'♪':'';
+      var box=document.createElement('div'); box.className='t';
+      var n=document.createElement('div'); n.textContent=t.title;
+      var k=document.createElement('div'); k.className='k'; k.textContent=t.type==='yt'?'YouTube':'Op deze computer';
+      box.appendChild(n); box.appendChild(k);
+      var star=document.createElement('button'); star.type='button';
+      var isFav=favs.indexOf(t.id)>-1;
+      star.className='star'+(isFav?' on':''); star.textContent=isFav?'★':'☆';
+      star.setAttribute('aria-label',isFav?'Verwijder uit favorieten':'Maak favoriet');
+      star.onclick=function(e){e.stopPropagation();toggleFav(t.id)};
+      li.appendChild(ind); li.appendChild(box); li.appendChild(star);
+      if(t.custom){
+        var del=document.createElement('button'); del.type='button'; del.className='del'; del.textContent='✕';
+        del.setAttribute('aria-label','Verwijder '+t.title);
+        del.onclick=function(e){e.stopPropagation();removeCustom(t.vid)};
+        li.appendChild(del);
+      } else { li.style.gridTemplateColumns='auto 1fr auto'; }
+      li.onclick=function(){playIndex(i)};
+      li.onkeydown=function(e){if(e.key==='Enter'){playIndex(i)}};
+      ul.appendChild(li);
+    });
+  }
+
+  function toggleFav(id){
+    var cid=current>-1&&queue[current]?queue[current].id:null;
+    var i=favs.indexOf(id); if(i>-1)favs.splice(i,1); else favs.push(id);
+    store.set('favs',favs); render();
+    if(cid){current=queue.findIndex(function(t){return t.id===cid}); render();}
+  }
+  function removeCustom(vid){
+    var cid=current>-1&&queue[current]?queue[current].id:null;
+    custom=custom.filter(function(c){return c.vid!==vid}); store.set('custom',custom);
+    if(cid==='yt:'+vid){stopAll();current=-1;$('nowTitle').textContent='Kies een nummer';}
+    render();
+    if(cid&&cid!=='yt:'+vid){current=queue.findIndex(function(t){return t.id===cid});render();}
+  }
+
+  /* ---- speler-laag ---- */
+  function stopAll(){
+    audio.pause(); if(yt&&ytReady){try{yt.stopVideo()}catch(e){}}
+    playing=false; $('toggle').textContent='▶'; clearInterval(ytTimer);
+  }
+  var wake=null;
+  function setPlaying(p){
+    playing=p;$('toggle').textContent=p?'⏸':'▶';render();
+    if('mediaSession' in navigator)navigator.mediaSession.playbackState=p?'playing':'paused';
+    try{
+      if(p&&navigator.wakeLock&&!wake){navigator.wakeLock.request('screen').then(function(w){wake=w;w.addEventListener('release',function(){wake=null})}).catch(function(){})}
+      else if(!p&&wake){wake.release();wake=null}
+    }catch(e){}
+  }
+  if('mediaSession' in navigator){
+    var ms=navigator.mediaSession;
+    ms.setActionHandler('play',function(){toggle()});
+    ms.setActionHandler('pause',function(){toggle()});
+    ms.setActionHandler('previoustrack',function(){playIndex(current-1)});
+    ms.setActionHandler('nexttrack',function(){playIndex(current+1)});
+  }
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='visible'&&playing&&!wake&&navigator.wakeLock){navigator.wakeLock.request('screen').then(function(w){wake=w;w.addEventListener('release',function(){wake=null})}).catch(function(){})}
+  });
+
+  function playIndex(i){
+    if(!queue.length)return;
+    if(i<0)i=queue.length-1; if(i>=queue.length)i=0;
+    stopAll(); current=i; var t=queue[i];
+    $('nowTitle').textContent=t.title;
+    if('mediaSession' in navigator&&window.MediaMetadata)navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:'Clip Speler'});
+    $('nowKind').textContent=favs.indexOf(t.id)>-1?'★ Favoriet speelt nu':'Nu aan het spelen';
+    $('seek').value=0; $('cur').textContent='0:00'; $('dur').textContent='0:00';
+    if(t.type==='file'){
+      $('ytwrap').hidden=true;
+      audio.src=t.src; audio.play().then(function(){setPlaying(true)}).catch(function(){setPlaying(false)});
+    } else {
+      $('ytwrap').hidden=false;
+      loadYt(t.vid);
+    }
+    render();
+  }
+
+  audio.addEventListener('timeupdate',function(){
+    if(queue[current]&&queue[current].type==='file'){
+      $('cur').textContent=fmt(audio.currentTime); $('dur').textContent=fmt(audio.duration);
+      if(audio.duration)$('seek').value=Math.round(audio.currentTime/audio.duration*1000);
+    }
+  });
+  audio.addEventListener('play',function(){if(queue[current]&&queue[current].type==='file')setPlaying(true)});
+  audio.addEventListener('pause',function(){if(queue[current]&&queue[current].type==='file'&&!audio.ended)setPlaying(false)});
+  audio.addEventListener('ended',onEnded);
+
+  function onEnded(){
+    if(repeat==='één'){
+      var t=queue[current];
+      if(t.type==='file'){audio.currentTime=0;audio.play()}
+      else if(yt){yt.seekTo(0);yt.playVideo()}
+    } else if(repeat==='alles'){playIndex(current+1)}
+    else if(current<queue.length-1){playIndex(current+1)}
+    else setPlaying(false);
+  }
+
+  /* YouTube */
+  function loadYtApi(){
+    if(window.YT&&window.YT.Player){return}
+    if(document.getElementById('ytapi'))return;
+    var s=document.createElement('script'); s.id='ytapi'; s.src='https://www.youtube.com/iframe_api';
+    document.head.appendChild(s);
+  }
+  window.onYouTubeIframeAPIReady=function(){
+    yt=new YT.Player('ytplayer',{
+      playerVars:{playsinline:1,rel:0,origin:location.origin},
+      events:{
+        onReady:function(){ytReady=true;if(pendingYt){yt.loadVideoById(pendingYt);pendingYt=null}},
+        onStateChange:function(e){
+          if(!queue[current]||queue[current].type!=='yt')return;
+          if(e.data===YT.PlayerState.PLAYING){setPlaying(true);startYtTimer()}
+          else if(e.data===YT.PlayerState.PAUSED){setPlaying(false)}
+          else if(e.data===YT.PlayerState.ENDED){onEnded()}
+        },
+        onError:function(){$('nowKind').textContent='Deze clip kan hier niet worden afgespeeld (embedden uitgezet of geen internet)'}
+      }
+    });
+  };
+  function loadYt(vid){
+    loadYtApi();
+    if(ytReady){yt.loadVideoById(vid)} else {pendingYt=vid}
+  }
+  function startYtTimer(){
+    clearInterval(ytTimer);
+    ytTimer=setInterval(function(){
+      if(!yt||!queue[current]||queue[current].type!=='yt')return;
+      var c=yt.getCurrentTime(),d=yt.getDuration();
+      $('cur').textContent=fmt(c);$('dur').textContent=fmt(d);
+      if(d)$('seek').value=Math.round(c/d*1000);
+    },400);
+  }
+
+  /* bediening */
+  function toggle(){
+    if(current<0){playIndex(0);return}
+    var t=queue[current];
+    if(t.type==='file'){audio.paused?audio.play():audio.pause()}
+    else if(yt&&ytReady){playing?yt.pauseVideo():yt.playVideo()}
+  }
+  function cycleRepeat(){
+    repeat=repeat==='uit'?'één':repeat==='één'?'alles':'uit'; store.set('repeat',repeat); showRepeat();
+  }
+  function showRepeat(){
+    var b=$('repeat'); b.classList.toggle('on',repeat!=='uit');
+    $('repeatLbl').textContent=repeat==='uit'?'uit':repeat==='één'?'dit nummer':'alles';
+  }
+  $('toggle').onclick=toggle;
+  $('prev').onclick=function(){playIndex(current-1)};
+  $('next').onclick=function(){playIndex(current+1)};
+  $('repeat').onclick=cycleRepeat;
+  $('seek').oninput=function(){
+    var f=this.value/1000,t=queue[current]; if(!t)return;
+    if(t.type==='file'&&audio.duration)audio.currentTime=f*audio.duration;
+    else if(yt&&ytReady)yt.seekTo(f*yt.getDuration(),true);
+  };
+  $('playFav').onclick=function(){
+    var i=queue.findIndex(function(t){return favs.indexOf(t.id)>-1});
+    if(i>-1)playIndex(i);
+  };
+  document.addEventListener('keydown',function(e){
+    var tag=(e.target.tagName||'').toLowerCase(); if(tag==='input')return;
+    if(e.code==='Space'){e.preventDefault();toggle()}
+    else if(e.key==='r'||e.key==='R'){cycleRepeat()}
+  });
+
+  /* YouTube-link toevoegen */
+  function parseId(u){
+    try{
+      var x=new URL(u.trim()), h=x.hostname.replace(/^www\.|^m\./,'');
+      if(h==='youtu.be')return x.pathname.slice(1).split('/')[0];
+      if(h.indexOf('youtube.com')>-1){
+        if(x.searchParams.get('v'))return x.searchParams.get('v');
+        var m=x.pathname.match(/^\/(embed|shorts|live)\/([\w-]{11})/); if(m)return m[2];
+      }
+    }catch(e){}
+    return null;
+  }
+  $('add').onsubmit=function(e){
+    e.preventDefault();
+    var vid=parseId($('url').value);
+    if(!vid||!/^[\w-]{11}$/.test(vid)){$('msg').textContent='Dit lijkt geen geldige YouTube-link. Kopieer de link uit de adresbalk of via Delen.';return}
+    if(custom.some(function(c){return c.vid===vid})){$('msg').textContent='Deze clip staat al in je lijst.';return}
+    custom.push({vid:vid,title:$('title').value.trim()});
+    if($('favnew').checked&&favs.indexOf('yt:'+vid)<0){favs.push('yt:'+vid);store.set('favs',favs)}
+    $('favnew').checked=false;
+    store.set('custom',custom); $('msg').textContent=''; $('title').value=''; $('url').value='';
+    var cid=current>-1&&queue[current]?queue[current].id:null;
+    render(); if(cid){current=queue.findIndex(function(t){return t.id===cid});render();}
+  };
+
+  /* start */
+  showRepeat();
+  fetch('tracks.json').then(function(r){return r.json()}).catch(function(){return []}).then(function(l){
+    files=l; render();
+  });
+})();
+</script>
+</body>
+</html>
