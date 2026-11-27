@@ -18,6 +18,7 @@
   --radius:14px;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   padding:max(20px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left));
@@ -98,6 +99,15 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
 </style>
 </head>
 <body>
+<div id="gate" hidden style="position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;place-items:center;padding:20px">
+  <form id="gateForm" style="max-width:360px;width:100%">
+    <h1>Clip Speler</h1>
+    <p class="hint">Vul de toegangscode in om de gedeelde lijst te openen.</p>
+    <input type="password" id="code" placeholder="Toegangscode" aria-label="Toegangscode" autocomplete="current-password" required style="background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:14px;font:inherit;width:100%">
+    <div class="msg" id="gateMsg" role="alert"></div>
+    <button type="submit" style="background:var(--accent);color:var(--accent-fg);border:0;border-radius:10px;padding:14px;font-weight:700;width:100%">Openen</button>
+  </form>
+</div>
 <main>
   <header>
     <h1>Clip Speler</h1>
@@ -135,10 +145,12 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
     </div>
     <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="favnew"> Maak favoriet</label>
     <div class="msg" id="msg" role="alert"></div>
+    <div class="hint"><span id="sync" hidden></span> <button type="button" id="logout" hidden style="background:none;border:0;color:var(--accent);text-decoration:underline;padding:0">Andere code</button></div>
     <div class="hint">Alleen voor persoonlijk gebruik. Je lijst wordt in deze browser bewaard. Op een toetsenbord: spatie = pauze, R = herhalen.</div>
   </form></div>
 </main>
 
+<script src="config.js"></script>
 <script>
 (function(){
   var FAV_DEFAULT = 'file:Sweet Caroline - Christoff.mp3';
@@ -148,19 +160,52 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
     set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
   };
 
+  var CFG=window.CLIP_CONFIG||{}, REMOTE=!!(CFG.url&&CFG.key);
+  var code=store.get('code','');
+  function rpc(name,args){
+    return fetch(CFG.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{'Content-Type':'application/json',apikey:CFG.key,Authorization:'Bearer '+CFG.key},body:JSON.stringify(args)})
+      .then(function(r){return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
+        if(!r.ok){var m=(j&&(j.message||j.hint))||'fout';var e=new Error(m);e.bad=/toegangscode/i.test(m);throw e}
+        return j})});
+  }
+  function keepCurrent(fn){
+    var cid=current>-1&&queue[current]?queue[current].id:null;
+    fn(); render();
+    if(cid){current=queue.findIndex(function(t){return t.id===cid});render();}
+  }
+  function refresh(){
+    if(!REMOTE||!code)return Promise.resolve();
+    return rpc('list_clips',{p_code:code}).then(function(rows){
+      keepCurrent(function(){custom=rows||[]});
+      $('gate').hidden=true; $('sync').textContent='Gedeelde lijst · bijgewerkt '+new Date().toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
+    }).catch(function(e){
+      if(e.bad){code='';store.set('code','');showGate('Onjuiste toegangscode.')}
+      else $('sync').textContent='Geen verbinding, laatste lijst blijft zichtbaar.';
+    });
+  }
+  function showGate(m){$('gate').hidden=false;$('gateMsg').textContent=m||'';$('code').focus()}
+  var TOP='yt:QJAzjc48Hgc';
+  var BUILTIN=[
+    {vid:'QJAzjc48Hgc',title:'Christoff - Sweet Caroline'},
+    {vid:'ty1dwBCR6D0',title:'Neil Diamond - Sweet Caroline'},
+    {vid:'kk0uWFYWbjU',title:'Christoff - Zeven zonden'},
+    {vid:'mEnUhjmwjlI',title:"Phil Collins - Can't Stop Loving You"},
+    {vid:'YbgLW2LS32w',title:'Willy Sommers - Laat de zon in je hart'}
+  ];
   var SEED=[{vid:'QJAzjc48Hgc',title:'Sweet Caroline - Christoff'},{vid:'ty1dwBCR6D0',title:'Sweet Caroline - Neil Diamond'}];
-  var files=[], custom=store.get('custom',SEED), favs=store.get('favs',['yt:QJAzjc48Hgc']);
+  var files=[], custom=REMOTE?[]:store.get('custom',[]), favs=store.get('favs',['yt:QJAzjc48Hgc']);
   var repeat=store.get('repeat','uit'); // uit | één | alles
   var current=-1, playing=false, yt=null, ytReady=false, pendingYt=null, ytTimer=null;
   var audio=new Audio(); audio.preload='metadata';
 
   function all(){
     return files.map(function(f){return {id:'file:'+f.file,type:'file',title:f.title,src:'muziek/'+encodeURIComponent(f.file)}})
-      .concat(custom.map(function(c){return {id:'yt:'+c.vid,type:'yt',title:c.title,vid:c.vid,custom:true}}));
+      .concat(BUILTIN.map(function(b){return {id:'yt:'+b.vid,type:'yt',title:b.title,vid:b.vid,builtin:true}}))
+      .concat(custom.filter(function(c){return !BUILTIN.some(function(b){return b.vid===c.vid})}).map(function(c){return {id:'yt:'+c.vid,type:'yt',title:c.title,vid:c.vid,custom:true}}));
   }
   function sorted(){
     var l=all();
-    return l.slice().sort(function(a,b){return (favs.indexOf(b.id)>-1)-(favs.indexOf(a.id)>-1)});
+    return l.slice().sort(function(a,b){return (b.id===TOP)-(a.id===TOP)||(favs.indexOf(b.id)>-1)-(favs.indexOf(a.id)>-1)});
   }
   var queue=[];
 
@@ -168,7 +213,7 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
 
   function render(){
     queue=sorted();
-    var fb=queue.find(function(t){return favs.indexOf(t.id)>-1}), pf=$('playFav');
+    var fb=queue.find(function(t){return t.id===TOP}), pf=$('playFav');
     pf.hidden=!fb; if(fb)pf.textContent='★ Speel '+fb.title;
     $('empty').hidden=queue.length>0;
     var ul=$('list'); ul.innerHTML='';
@@ -177,10 +222,10 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
       var ind=document.createElement('span'); ind.className='play-ind'; ind.textContent=(i===current&&playing)?'♪':'';
       var box=document.createElement('div'); box.className='t';
       var n=document.createElement('div'); n.textContent=t.title;
-      var k=document.createElement('div'); k.className='k'; k.textContent=t.type==='yt'?'YouTube':'Op deze computer';
+      var k=document.createElement('div'); k.className='k'; k.textContent=t.id===TOP?'Topfavoriet':t.type==='yt'?'YouTube':'Op deze computer';
       box.appendChild(n); box.appendChild(k);
       var star=document.createElement('button'); star.type='button';
-      var isFav=favs.indexOf(t.id)>-1;
+      var isFav=favs.indexOf(t.id)>-1||t.id===TOP;
       star.className='star'+(isFav?' on':''); star.textContent=isFav?'★':'☆';
       star.setAttribute('aria-label',isFav?'Verwijder uit favorieten':'Maak favoriet');
       star.onclick=function(e){e.stopPropagation();toggleFav(t.id)};
@@ -199,12 +244,19 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
 
   function toggleFav(id){
     var cid=current>-1&&queue[current]?queue[current].id:null;
+    if(id===TOP)return;
     var i=favs.indexOf(id); if(i>-1)favs.splice(i,1); else favs.push(id);
     store.set('favs',favs); render();
     if(cid){current=queue.findIndex(function(t){return t.id===cid}); render();}
   }
   function removeCustom(vid){
     var cid=current>-1&&queue[current]?queue[current].id:null;
+    if(REMOTE){
+      var row=custom.find(function(c){return c.vid===vid}); if(!row)return;
+      if(cid==='yt:'+vid){stopAll();current=-1;$('nowTitle').textContent='Kies een nummer';}
+      rpc('remove_clip',{p_code:code,p_id:row.id}).then(refresh).catch(function(e){$('msg').textContent='Verwijderen mislukt: '+e.message});
+      return;
+    }
     custom=custom.filter(function(c){return c.vid!==vid}); store.set('custom',custom);
     if(cid==='yt:'+vid){stopAll();current=-1;$('nowTitle').textContent='Kies een nummer';}
     render();
@@ -242,7 +294,7 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
     stopAll(); current=i; var t=queue[i];
     $('nowTitle').textContent=t.title;
     if('mediaSession' in navigator&&window.MediaMetadata)navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:'Clip Speler'});
-    $('nowKind').textContent=favs.indexOf(t.id)>-1?'★ Favoriet speelt nu':'Nu aan het spelen';
+    $('nowKind').textContent=(favs.indexOf(t.id)>-1||t.id===TOP)?'★ Favoriet speelt nu':'Nu aan het spelen';
     $('seek').value=0; $('cur').textContent='0:00'; $('dur').textContent='0:00';
     if(t.type==='file'){
       $('ytwrap').hidden=true;
@@ -334,7 +386,7 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
     else if(yt&&ytReady)yt.seekTo(f*yt.getDuration(),true);
   };
   $('playFav').onclick=function(){
-    var i=queue.findIndex(function(t){return favs.indexOf(t.id)>-1});
+    var i=queue.findIndex(function(t){return t.id===TOP});
     if(i>-1)playIndex(i);
   };
   document.addEventListener('keydown',function(e){
@@ -359,8 +411,16 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
     e.preventDefault();
     var vid=parseId($('url').value);
     if(!vid||!/^[\w-]{11}$/.test(vid)){$('msg').textContent='Dit lijkt geen geldige YouTube-link. Kopieer de link uit de adresbalk of via Delen.';return}
-    if(custom.some(function(c){return c.vid===vid})){$('msg').textContent='Deze clip staat al in je lijst.';return}
-    custom.push({vid:vid,title:$('title').value.trim()});
+    if(BUILTIN.some(function(b){return b.vid===vid})||custom.some(function(c){return c.vid===vid})){$('msg').textContent='Deze clip staat al in je lijst.';return}
+    var ttl=$('title').value.trim();
+    if(REMOTE){
+      if($('favnew').checked&&favs.indexOf('yt:'+vid)<0){favs.push('yt:'+vid);store.set('favs',favs)}
+      $('favnew').checked=false;
+      rpc('add_clip',{p_code:code,p_vid:vid,p_title:ttl}).then(function(){$('msg').textContent='';$('title').value='';$('url').value='';return refresh()})
+        .catch(function(e){$('msg').textContent=e.bad?'Onjuiste toegangscode.':'Toevoegen mislukt: '+e.message});
+      return;
+    }
+    custom.push({vid:vid,title:ttl});
     if($('favnew').checked&&favs.indexOf('yt:'+vid)<0){favs.push('yt:'+vid);store.set('favs',favs)}
     $('favnew').checked=false;
     store.set('custom',custom); $('msg').textContent=''; $('title').value=''; $('url').value='';
@@ -370,6 +430,16 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
 
   /* start */
   showRepeat();
+  $('gateForm').onsubmit=function(e){
+    e.preventDefault(); code=$('code').value.trim(); store.set('code',code); $('code').value=''; refresh();
+  };
+  $('logout').onclick=function(){code='';store.set('code','');custom=[];stopAll();current=-1;render();showGate('')};
+  if(REMOTE){
+    $('sync').hidden=false;$('logout').hidden=false;
+    if(code)refresh(); else showGate('');
+    setInterval(refresh,20000);
+    document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')refresh()});
+  }
   fetch('tracks.json').then(function(r){return r.json()}).catch(function(){return []}).then(function(l){
     files=l; render();
   });
