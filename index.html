@@ -39,6 +39,9 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;fl
 .now small{color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-size:.72rem}
 .now h2{margin:4px 0 0;font-size:1.35rem;overflow-wrap:anywhere}
 #ytwrap{aspect-ratio:16/9;width:100%;border-radius:10px;overflow:hidden;background:#000}
+#ytwrap{position:relative}
+#ytblock{position:absolute;inset:0;z-index:2;background:transparent}
+#ytblock.off{display:none}
 #ytwrap[hidden]{display:none}
 #ytwrap iframe{width:100%;height:100%;border:0}
 
@@ -122,7 +125,8 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
   </header>
 
   <section class="player" aria-label="Speler">
-    <div id="ytwrap" hidden><div id="ytplayer"></div></div>
+    <div id="ytwrap" hidden><div id="ytplayer"></div><div id="ytblock"></div></div>
+    <label class="hint" id="ytopt" hidden style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ytclick"> Klikken op de video toestaan (bij een advertentie of melding van YouTube)</label>
     <div class="now"><small id="nowKind">Nu aan het spelen</small><h2 id="nowTitle">Kies een nummer</h2></div>
     <div class="seek">
       <span id="cur">0:00</span>
@@ -330,10 +334,10 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     $('nowKind').textContent=(favs.indexOf(t.id)>-1||t.id===TOP)?'★ Favoriet speelt nu':'Nu aan het spelen';
     $('seek').value=0; $('cur').textContent='0:00'; $('dur').textContent='0:00';
     if(t.type==='file'){
-      $('ytwrap').hidden=true;
+      $('ytwrap').hidden=true;$('ytopt').hidden=true;
       audio.src=t.src; audio.play().then(function(){setPlaying(true)}).catch(function(){setPlaying(false)});
     } else {
-      $('ytwrap').hidden=false;
+      $('ytwrap').hidden=false;$('ytopt').hidden=false;
       loadYt(t.vid);
     }
     render();
@@ -368,7 +372,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
   }
   window.onYouTubeIframeAPIReady=function(){
     yt=new YT.Player('ytplayer',{
-      playerVars:{playsinline:1,rel:0,origin:location.origin},
+      playerVars:{playsinline:1,rel:0,controls:0,disablekb:1,fs:0,iv_load_policy:3,modestbranding:1,origin:location.origin},
       events:{
         onReady:function(){ytReady=true;if(pendingYt){yt.loadVideoById(pendingYt);pendingYt=null}},
         onStateChange:function(e){
@@ -495,6 +499,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
 
   /* start */
   showRepeat();
+  $('ytclick').onchange=function(){$('ytblock').classList.toggle('off',this.checked)};
   $('restore').onclick=function(){hidden=[];store.set('hidden',hidden);keepCurrent(function(){})};
   $('gateForm').onsubmit=function(e){
     e.preventDefault(); code=$('code').value.trim(); store.set('code',code); $('code').value=''; refresh();
