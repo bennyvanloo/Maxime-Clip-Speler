@@ -54,7 +54,7 @@ input[type=range]{width:100%;accent-color:var(--accent);min-width:0}
 
 h3{margin:0;font-size:1rem}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-li.track{display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;background:var(--panel);
+li.track{display:grid;grid-template-columns:auto 1fr auto auto;gap:6px;align-items:center;background:var(--panel);
   border:1px solid transparent;border-radius:12px;padding:10px 12px;cursor:pointer}
 li.track:hover{border-color:var(--line)}
 li.track.active{border-color:var(--accent)}
@@ -63,6 +63,7 @@ li .k{color:var(--muted);font-size:.75rem}
 .star,.del{background:none;border:0;font-size:1.3rem;padding:6px;border-radius:8px;color:var(--muted)}
 .star.on{color:var(--accent)}
 .del:hover{color:var(--danger)}
+.del.ask{color:var(--danger);font-size:.85rem;font-weight:700;border:1px solid var(--danger);padding:6px 10px}
 .play-ind{width:1.4rem;text-align:center;color:var(--accent)}
 
 form{display:grid;gap:10px;background:var(--panel);border-radius:var(--radius);padding:16px}
@@ -139,6 +140,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
   <div class="side"><section style="display:grid;gap:10px">
     <h3>Mijn nummers</h3>
     <ul id="list"></ul>
+    <button type="button" id="restore" hidden style="justify-self:start;background:none;border:0;color:var(--accent);text-decoration:underline;padding:4px 0">Verwijderde vaste nummers terugzetten</button>
     <p class="hint" id="empty" hidden>Nog geen nummers. Voeg hieronder je eerste YouTube-clip toe en zet het vinkje bij favoriet voor Sweet Caroline van Christoff.</p>
   </section>
 
@@ -200,6 +202,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
   }
   function showGate(m){$('gate').hidden=false;$('gateMsg').textContent=m||'';$('code').focus()}
   var TOP='yt:QJAzjc48Hgc';
+  var hidden=store.get('hidden',[]), pendingDel=null, pendingTimer=null;
   var BUILTIN=[
     {vid:'QJAzjc48Hgc',title:'Christoff - Sweet Caroline'},
     {vid:'ty1dwBCR6D0',title:'Neil Diamond - Sweet Caroline'},
@@ -215,7 +218,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
 
   function all(){
     return files.map(function(f){return {id:'file:'+f.file,type:'file',title:f.title,src:'muziek/'+encodeURIComponent(f.file)}})
-      .concat(BUILTIN.map(function(b){return {id:'yt:'+b.vid,type:'yt',title:b.title,vid:b.vid,builtin:true}}))
+      .concat(BUILTIN.filter(function(b){return hidden.indexOf(b.vid)<0}).map(function(b){return {id:'yt:'+b.vid,type:'yt',title:b.title,vid:b.vid,builtin:true}}))
       .concat(custom.filter(function(c){return !BUILTIN.some(function(b){return b.vid===c.vid})}).map(function(c){return {id:'yt:'+c.vid,type:'yt',title:c.title,vid:c.vid,custom:true}}));
   }
   function sorted(){
@@ -230,7 +233,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     queue=sorted();
     var fb=queue.find(function(t){return t.id===TOP}), pf=$('playFav');
     pf.hidden=!fb; if(fb)pf.textContent='★ Speel '+fb.title;
-    $('empty').hidden=queue.length>0;
+    $('empty').hidden=queue.length>0; $('restore').hidden=!hidden.length;
     var ul=$('list'); ul.innerHTML='';
     queue.forEach(function(t,i){
       var li=document.createElement('li'); li.className='track'+(i===current?' active':''); li.tabIndex=0;
@@ -245,12 +248,16 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
       star.setAttribute('aria-label',isFav?'Verwijder uit favorieten':'Maak favoriet');
       star.onclick=function(e){e.stopPropagation();toggleFav(t.id)};
       li.appendChild(ind); li.appendChild(box); li.appendChild(star);
-      if(t.custom){
-        var del=document.createElement('button'); del.type='button'; del.className='del'; del.textContent='✕';
-        del.setAttribute('aria-label','Verwijder '+t.title);
-        del.onclick=function(e){e.stopPropagation();removeCustom(t.vid)};
-        li.appendChild(del);
-      } else { li.style.gridTemplateColumns='auto 1fr auto'; }
+      var del=document.createElement('button'); del.type='button'; del.className='del';
+      var ask=pendingDel===t.id;
+      del.textContent=ask?'Zeker?':'✕'; if(ask){del.classList.add('ask')}
+      del.setAttribute('aria-label','Verwijder '+t.title);
+      del.onclick=function(e){
+        e.stopPropagation();
+        if(pendingDel===t.id){clearTimeout(pendingTimer);pendingDel=null;removeTrack(t)}
+        else{pendingDel=t.id;clearTimeout(pendingTimer);pendingTimer=setTimeout(function(){pendingDel=null;keepCurrent(function(){})},3000);keepCurrent(function(){})}
+      };
+      li.appendChild(del);
       li.onclick=function(){playIndex(i)};
       li.onkeydown=function(e){if(e.key==='Enter'){playIndex(i)}};
       ul.appendChild(li);
@@ -263,6 +270,17 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     var i=favs.indexOf(id); if(i>-1)favs.splice(i,1); else favs.push(id);
     store.set('favs',favs); render();
     if(cid){current=queue.findIndex(function(t){return t.id===cid}); render();}
+  }
+  function removeTrack(t){
+    if(t.builtin){
+      var cid=current>-1&&queue[current]?queue[current].id:null;
+      if(hidden.indexOf(t.vid)<0)hidden.push(t.vid); store.set('hidden',hidden);
+      if(cid===t.id){stopAll();current=-1;$('nowTitle').textContent='Kies een nummer';cid=null}
+      render();
+      if(cid){current=queue.findIndex(function(x){return x.id===cid});render()}
+      return;
+    }
+    removeCustom(t.vid);
   }
   function removeCustom(vid){
     var cid=current>-1&&queue[current]?queue[current].id:null;
@@ -422,7 +440,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     }catch(e){}
     return null;
   }
-  function inList(vid){return BUILTIN.some(function(b){return b.vid===vid})||custom.some(function(c){return c.vid===vid})}
+  function inList(vid){return BUILTIN.filter(function(b){return hidden.indexOf(b.vid)<0}).some(function(b){return b.vid===vid})||custom.some(function(c){return c.vid===vid})}
   function addClip(vid,title){
     if(inList(vid))return Promise.resolve();
     if(REMOTE)return rpc('add_clip',{p_code:code,p_vid:vid,p_title:title}).then(refresh);
@@ -458,7 +476,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     e.preventDefault();
     var vid=parseId($('url').value);
     if(!vid||!/^[\w-]{11}$/.test(vid)){$('msg').textContent='Dit lijkt geen geldige YouTube-link. Kopieer de link uit de adresbalk of via Delen.';return}
-    if(BUILTIN.some(function(b){return b.vid===vid})||custom.some(function(c){return c.vid===vid})){$('msg').textContent='Deze clip staat al in je lijst.';return}
+    if(inList(vid)){$('msg').textContent='Deze clip staat al in je lijst.';return}
     var ttl=$('title').value.trim();
     if(REMOTE){
       if($('favnew').checked&&favs.indexOf('yt:'+vid)<0){favs.push('yt:'+vid);store.set('favs',favs)}
@@ -477,6 +495,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
 
   /* start */
   showRepeat();
+  $('restore').onclick=function(){hidden=[];store.set('hidden',hidden);keepCurrent(function(){})};
   $('gateForm').onsubmit=function(e){
     e.preventDefault(); code=$('code').value.trim(); store.set('code',code); $('code').value=''; refresh();
   };
