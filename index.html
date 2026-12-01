@@ -94,7 +94,13 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
   .ic{min-width:52px;padding:0 12px}.ic.big{width:72px;height:72px}
   .fav-btn{width:100%}
 }
-@media (max-width:560px){form .row{grid-template-columns:1fr}form button{padding:12px}}
+li.res{display:grid;grid-template-columns:96px 1fr auto;gap:10px;align-items:center;background:var(--panel);border-radius:12px;padding:8px}
+li.res img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#000}
+li.res .t{min-width:0;overflow-wrap:anywhere}
+li.res button{background:var(--accent);color:var(--accent-fg);border:0;border-radius:10px;padding:10px 14px;font-weight:700}
+li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:default}
+#searchForm button{background:var(--accent);color:var(--accent-fg);border:0;border-radius:10px;padding:0 18px;font-weight:700}
+@media (max-width:560px){li.res{grid-template-columns:80px 1fr}li.res img{width:80px}li.res button{grid-column:1/-1}form .row{grid-template-columns:1fr}form button{padding:12px}}
 @media (prefers-reduced-motion:no-preference){.ic,.fav-btn{transition:filter .15s,border-color .15s}}
 </style>
 </head>
@@ -136,6 +142,15 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
     <p class="hint" id="empty" hidden>Nog geen nummers. Voeg hieronder je eerste YouTube-clip toe en zet het vinkje bij favoriet voor Sweet Caroline van Christoff.</p>
   </section>
 
+  <section id="searchBox" hidden style="display:grid;gap:10px">
+    <h3>Zoek op YouTube</h3>
+    <form id="searchForm" style="display:grid;grid-template-columns:1fr auto;gap:10px;padding:12px">
+      <input type="text" id="q" placeholder="Zoek een nummer of artiest" aria-label="Zoekterm" required>
+      <button type="submit">Zoeken</button>
+    </form>
+    <div class="msg" id="sMsg" role="alert"></div>
+    <ul id="results"></ul>
+  </section>
   <form id="add" autocomplete="off">
     <h3>YouTube-clip toevoegen</h3>
     <div class="row">
@@ -407,6 +422,38 @@ form button{background:var(--accent);color:var(--accent-fg);border:0;border-radi
     }catch(e){}
     return null;
   }
+  function inList(vid){return BUILTIN.some(function(b){return b.vid===vid})||custom.some(function(c){return c.vid===vid})}
+  function addClip(vid,title){
+    if(inList(vid))return Promise.resolve();
+    if(REMOTE)return rpc('add_clip',{p_code:code,p_vid:vid,p_title:title}).then(refresh);
+    custom.push({vid:vid,title:title}); store.set('custom',custom); keepCurrent(function(){});
+    return Promise.resolve();
+  }
+  function decode(t){var a=document.createElement('textarea');a.innerHTML=t;return a.value}
+  if(CFG.ytKey){$('searchBox').hidden=false}
+  $('searchForm').onsubmit=function(e){
+    e.preventDefault();
+    var q=$('q').value.trim(); if(!q)return;
+    $('sMsg').textContent='Zoeken…'; $('results').innerHTML='';
+    var u='https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=10&videoEmbeddable=true&videoSyndicated=true&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(CFG.ytKey);
+    fetch(u).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error((j.error&&j.error.message)||'fout');return j})}).then(function(j){
+      var items=j.items||[]; $('sMsg').textContent=items.length?'':'Niets gevonden.';
+      items.forEach(function(it){
+        var vid=it.id.videoId, title=decode(it.snippet.title);
+        var li=document.createElement('li'); li.className='res';
+        var img=document.createElement('img'); img.alt=''; img.loading='lazy'; img.src='https://i.ytimg.com/vi/'+vid+'/mqdefault.jpg';
+        var box=document.createElement('div'); box.className='t';
+        var n=document.createElement('div'); n.textContent=title;
+        var k=document.createElement('div'); k.className='k'; k.textContent=decode(it.snippet.channelTitle);
+        box.appendChild(n); box.appendChild(k);
+        var b=document.createElement('button'); b.type='button';
+        function mark(){b.textContent='In lijst';b.disabled=true}
+        if(inList(vid))mark(); else {b.textContent='Toevoegen';
+          b.onclick=function(){b.disabled=true;addClip(vid,title).then(mark).catch(function(e){b.disabled=false;$('sMsg').textContent=e.bad?'Onjuiste toegangscode.':'Toevoegen mislukt: '+e.message})}}
+        li.appendChild(img);li.appendChild(box);li.appendChild(b);$('results').appendChild(li);
+      });
+    }).catch(function(e){$('sMsg').textContent='Zoeken mislukt: '+e.message});
+  };
   $('add').onsubmit=function(e){
     e.preventDefault();
     var vid=parseId($('url').value);
