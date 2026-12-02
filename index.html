@@ -43,6 +43,12 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;fl
 #ytblock{position:absolute;inset:0;z-index:2;background:transparent}
 #ytblock.off{display:none}
 #ytwrap[hidden]{display:none}
+.player.fs{position:fixed;inset:0;z-index:100;border-radius:0;background:#000;display:flex;flex-direction:column;gap:10px;
+  padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));overflow:auto}
+.player.fs #ytwrap{flex:1;aspect-ratio:auto;min-height:0;border-radius:0}
+.player.fs .now h2{font-size:1rem}
+.player.fs .controls{position:static;background:none;border:0;padding:0;flex-wrap:wrap}
+.player.fs .ic{height:48px;min-width:48px}.player.fs .ic.big{width:60px;height:60px}
 #ytwrap iframe{width:100%;height:100%;border:0}
 
 .seek{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;color:var(--muted);font-variant-numeric:tabular-nums;font-size:.85rem}
@@ -124,7 +130,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     <button class="fav-btn" id="playFav" type="button" hidden>★ Speel favoriet</button>
   </header>
 
-  <section class="player" aria-label="Speler">
+  <section class="player" id="player" aria-label="Speler">
     <div id="ytwrap" hidden><div id="ytplayer"></div><div id="ytblock"></div></div>
     <label class="hint" id="ytopt" hidden style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ytclick"> Klikken op de video toestaan (bij een advertentie of melding van YouTube)</label>
     <div class="now"><small id="nowKind">Nu aan het spelen</small><h2 id="nowTitle">Kies een nummer</h2></div>
@@ -137,6 +143,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
       <button class="ic" id="prev" type="button" aria-label="Vorige">⏮</button>
       <button class="ic big" id="toggle" type="button" aria-label="Afspelen of pauzeren">▶</button>
       <button class="ic" id="next" type="button" aria-label="Volgende">⏭</button>
+      <button class="ic" id="fsbtn" type="button" aria-label="Volledig scherm" title="Volledig scherm (F)" hidden>⛶</button>
       <button class="ic" id="repeat" type="button" aria-label="Herhalen" title="Herhalen (R)">🔁<span class="lbl" id="repeatLbl">uit</span></button>
     </div>
   </section>
@@ -306,6 +313,20 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     playing=false; $('toggle').textContent='▶'; clearInterval(ytTimer);
   }
   var wake=null;
+  function isFs(){return !!(document.fullscreenElement||document.webkitFullscreenElement)||$('player').classList.contains('fs')}
+  function enterFs(){
+    var el=$('player'), f=el.requestFullscreen||el.webkitRequestFullscreen;
+    if(f){try{var r=f.call(el);if(r&&r.catch)r.catch(function(){el.classList.add('fs')})}catch(e){el.classList.add('fs')}}
+    else el.classList.add('fs');
+    try{screen.orientation.lock('landscape').catch(function(){})}catch(e){}
+  }
+  function exitFs(){
+    try{if(document.fullscreenElement)document.exitFullscreen();else if(document.webkitFullscreenElement)document.webkitExitFullscreen()}catch(e){}
+    $('player').classList.remove('fs');
+    try{screen.orientation.unlock()}catch(e){}
+  }
+  function onFsChange(){var on=document.fullscreenElement===$('player')||document.webkitFullscreenElement===$('player');$('player').classList.toggle('fs',on);if(!on){try{screen.orientation.unlock()}catch(e){}}}
+  document.addEventListener('fullscreenchange',onFsChange);document.addEventListener('webkitfullscreenchange',onFsChange);
   function setPlaying(p){
     playing=p;$('toggle').textContent=p?'⏸':'▶';render();
     if('mediaSession' in navigator)navigator.mediaSession.playbackState=p?'playing':'paused';
@@ -334,10 +355,10 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     $('nowKind').textContent=(favs.indexOf(t.id)>-1||t.id===TOP)?'★ Favoriet speelt nu':'Nu aan het spelen';
     $('seek').value=0; $('cur').textContent='0:00'; $('dur').textContent='0:00';
     if(t.type==='file'){
-      $('ytwrap').hidden=true;$('ytopt').hidden=true;
+      $('ytwrap').hidden=true;$('ytopt').hidden=true;$('fsbtn').hidden=true;exitFs();
       audio.src=t.src; audio.play().then(function(){setPlaying(true)}).catch(function(){setPlaying(false)});
     } else {
-      $('ytwrap').hidden=false;$('ytopt').hidden=false;
+      $('ytwrap').hidden=false;$('ytopt').hidden=false;$('fsbtn').hidden=false;
       loadYt(t.vid);
     }
     render();
@@ -430,6 +451,8 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
     var tag=(e.target.tagName||'').toLowerCase(); if(tag==='input')return;
     if(e.code==='Space'){e.preventDefault();toggle()}
     else if(e.key==='r'||e.key==='R'){cycleRepeat()}
+    else if((e.key==='f'||e.key==='F')&&!$('fsbtn').hidden){isFs()?exitFs():enterFs()}
+    else if(e.key==='Escape'&&$('player').classList.contains('fs')){exitFs()}
   });
 
   /* YouTube-link toevoegen */
@@ -499,6 +522,7 @@ li.res button:disabled{background:var(--panel2);color:var(--muted);cursor:defaul
 
   /* start */
   showRepeat();
+  $('fsbtn').onclick=function(){isFs()?exitFs():enterFs()};
   $('ytclick').onchange=function(){$('ytblock').classList.toggle('off',this.checked)};
   $('restore').onclick=function(){hidden=[];store.set('hidden',hidden);keepCurrent(function(){})};
   $('gateForm').onsubmit=function(e){
